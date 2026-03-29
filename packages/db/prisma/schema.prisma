@@ -1,0 +1,183 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Core Entity ──────────────────────────────────────────────
+
+model Store {
+  id           String     @id @default(cuid())
+  name         String
+  subdomain    String     @unique
+  address      String
+  lat          Float
+  lng          Float
+  openingHours Json       // { mon: { open: "09:00", close: "21:00" } }
+  categories   Category[]
+  products     Product[]
+  orders       Order[]
+  users        User[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+// ─── Product Catalog ──────────────────────────────────────────
+
+model Category {
+  id       String    @id @default(cuid())
+  name     String
+  slug     String    @unique
+  image    String?
+  storeId  String
+  store    Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  products Product[]
+}
+
+model Product {
+  id          String    @id @default(cuid())
+  sku         String    @unique
+  name        String
+  description String    @db.Text
+  price       Decimal   @db.Decimal(10, 2)
+  compareAt   Decimal?  @db.Decimal(10, 2)
+  images      String[]
+  stock       Int       @default(0)
+  minStock    Int       @default(5)
+  unit        String    // "kg", "piece", "pack"
+  nutrition   Json?
+  allergens   String[]
+  isFresh     Boolean   @default(false)
+  categoryId  String
+  category    Category  @relation(fields: [categoryId], references: [id])
+  storeId     String
+  store       Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderItems  OrderItem[]
+  origSubs    Substitution[] @relation("Original")
+  replSubs    Substitution[] @relation("Replacement")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// ─── Users & Auth ─────────────────────────────────────────────
+
+enum Role {
+  CUSTOMER
+  STAFF
+  MANAGER
+  ADMIN
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  phone         String?        @unique
+  password      String?
+  name          String
+  role          Role           @default(CUSTOMER)
+  storeId       String?
+  store         Store?         @relation(fields: [storeId], references: [id])
+  orders        Order[]
+  addresses     Address[]
+  preferences   Json?
+  notifications Notification[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model Address {
+  id     String @id @default(cuid())
+  label  String
+  street String
+  city   String
+  zip    String
+  lat    Float
+  lng    Float
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+// ─── Orders ───────────────────────────────────────────────────
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PICKING
+  READY
+  COLLECTED
+  CANCELLED
+}
+
+enum OrderType {
+  PICKUP
+  DELIVERY
+}
+
+model Order {
+  id            String         @id @default(cuid())
+  orderNumber   String         @unique
+  status        OrderStatus    @default(PENDING)
+  type          OrderType
+  subtotal      Decimal        @db.Decimal(10, 2)
+  tax           Decimal        @db.Decimal(10, 2)
+  total         Decimal        @db.Decimal(10, 2)
+  pickupSlot    DateTime
+  pickupCode    String         @unique
+  actualPickup  DateTime?
+  customerId    String
+  customer      User           @relation(fields: [customerId], references: [id])
+  storeId       String
+  store         Store          @relation(fields: [storeId], references: [id])
+  items         OrderItem[]
+  substitutions Substitution[]
+  notes         OrderNote[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model OrderItem {
+  id          String    @id @default(cuid())
+  orderId     String
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id])
+  quantity    Int
+  priceAtTime Decimal   @db.Decimal(10, 2)
+  picked      Boolean   @default(false)
+  pickedAt    DateTime?
+}
+
+model Substitution {
+  id               String   @id @default(cuid())
+  orderId          String
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  originalId       String
+  original         Product  @relation("Original", fields: [originalId], references: [id])
+  replacementId    String
+  replacement      Product  @relation("Replacement", fields: [replacementId], references: [id])
+  priceDiff        Decimal  @db.Decimal(10, 2)
+  customerApproved Boolean?
+}
+
+model OrderNote {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type      String
+  message   String
+  actor     String
+  createdAt DateTime @default(now())
+}
